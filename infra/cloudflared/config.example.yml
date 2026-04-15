@@ -1,0 +1,10 @@
+tunnel: YOUR_TUNNEL_ID
+credentials-file: /etc/cloudflared/creds/YOUR_TUNNEL_ID.json
+ingress:
+  - hostname: api.example.com
+    service: http://api:8000
+  - hostname: brand-preview.example.com
+    service: http://api:8000
+  - hostname: brand.example.com
+    service: http://api:8000
+  - service: http_status:404

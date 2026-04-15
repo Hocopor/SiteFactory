@@ -1,0 +1,144 @@
+version: '3.9'
+services:
+  postgres:
+    restart: unless-stopped
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: sitefactory
+      POSTGRES_USER: sitefactory
+      POSTGRES_PASSWORD: sitefactory
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sitefactory -d sitefactory"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    restart: unless-stopped
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    profiles: ["ops"]
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+      - ./data:/app/data
+    command: ["alembic", "upgrade", "head"]
+
+  api:
+    restart: unless-stopped
+    init: true
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+      - ./data:/app/data
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health').read()""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  orchestrator:
+    restart: unless-stopped
+    init: true
+    build:
+      context: .
+      dockerfile: services/orchestrator/Dockerfile
+    env_file: .env
+    depends_on:
+      api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+      - ./data:/app/data
+
+  stt:
+    restart: unless-stopped
+    init: true
+    build:
+      context: .
+      dockerfile: services/stt/Dockerfile
+    env_file: .env
+    volumes:
+      - ./:/app
+      - ./data:/app/data
+    ports:
+      - "8090:8090"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health').read()""]
+      interval: 20s
+      timeout: 8s
+      retries: 10
+
+  backup:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    profiles: ["ops"]
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+      - ./data:/app/data
+    command: ["bash", "scripts/backup_all.sh"]
+
+  diagnostics:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    profiles: ["ops"]
+    env_file: .env
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+      - ./data:/app/data
+    command: ["python", "scripts/server_diagnostics.py"]
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["edge"]
+    command: tunnel --config /etc/cloudflared/config.yml run
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - ./infra/cloudflared/generated/config.yml:/etc/cloudflared/config.yml:ro
+      - ./infra/cloudflared:/etc/cloudflared/creds:ro
+
+volumes:
+  postgres_data:

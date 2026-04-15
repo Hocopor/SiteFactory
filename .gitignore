@@ -1,0 +1,11 @@
+.env
+.venv/
+node_modules/
+__pycache__/
+*.pyc
+.expo/
+apps/mobile/.expo/
+apps/mobile/dist/
+data/
+*.log
+.DS_Store

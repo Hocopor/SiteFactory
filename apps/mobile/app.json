@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Site Factory",
+    "slug": "site-factory-mobile",
+    "scheme": "sitefactory",
+    "version": "0.2.0",
+    "orientation": "portrait",
+    "plugins": ["expo-router"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.example.sitefactory"
+    },
+    "android": {
+      "package": "com.example.sitefactory"
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "extra": {
+      "apiUrl": "http://localhost:8000"
+    }
+  }
+}

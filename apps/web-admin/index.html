@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Site Factory Admin v6</title>
+  <style>
+    :root { --bg:#f6f1ee; --panel:#fff; --text:#1f2937; --muted:#6b7280; --accent:#111827; --success:#047857; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:Inter,system-ui,sans-serif; color:var(--text); background:var(--bg); }
+    .wrap { width:min(1280px, calc(100% - 32px)); margin:0 auto; padding:24px 0 64px; }
+    .hero { display:flex; justify-content:space-between; gap:18px; align-items:flex-start; margin-bottom:20px; }
+    .panel { background:var(--panel); border-radius:22px; padding:18px; box-shadow:0 8px 30px rgba(17,24,39,.06); }
+    .grid { display:grid; grid-template-columns: 320px 1fr; gap:18px; }
+    input, button, textarea, select { font:inherit; }
+    input, textarea, select { width:100%; padding:12px 14px; border-radius:12px; border:1px solid #e5e7eb; background:#fafafa; }
+    button { padding:12px 16px; border-radius:12px; border:none; background:var(--accent); color:#fff; font-weight:700; cursor:pointer; }
+    button.secondary { background:#e5e7eb; color:#111827; }
+    button.success { background:var(--success); }
+    .list, .events { display:flex; flex-direction:column; gap:10px; }
+    .item { padding:14px; border-radius:14px; background:#fafafa; border:1px solid #eef0f2; cursor:pointer; }
+    .item.active { outline:2px solid #111827; }
+    .muted { color:var(--muted); font-size:13px; }
+    .badge { display:inline-flex; padding:6px 10px; border-radius:999px; background:#f3f4f6; font-size:12px; margin-right:8px; }
+    .cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; }
+    .events .item { cursor:default; }
+    @media (max-width: 980px) { .grid, .cols { grid-template-columns:1fr; } .hero { flex-direction:column; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div>
+        <h1>Site Factory Admin v6</h1>
+        <div class="muted">Мини-панель для оператора: проекты, run-ы, события, approve, rollback, ops и аудит.</div>
+      </div>
+      <div class="panel" style="min-width:320px;">
+        <div id="authView">
+          <h3>Вход</h3>
+          <input id="username" placeholder="Username" value="admin" />
+          <div style="height:8px"></div>
+          <input id="password" type="password" placeholder="Password" />
+          <div style="height:10px"></div>
+          <button id="loginBtn">Войти</button>
+        </div>
+        <div id="meView" style="display:none;">
+          <div>Вошли как <strong id="meName"></strong></div>
+          <div class="muted" id="apiStatus"></div>
+          <div style="height:10px"></div>
+          <button class="secondary" id="logoutBtn">Выйти</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="panel">
+        <h3>Проекты</h3>
+        <div class="list" id="projectList"></div>
+      </div>
+      <div class="panel">
+        <div id="emptyState" class="muted">Выбери проект слева.</div>
+        <div id="projectView" style="display:none;">
+          <h2 id="projectTitle"></h2>
+          <div class="row" id="projectBadges"></div>
+          <div class="cols" style="margin-top:14px;">
+            <div class="panel">
+              <h3>Новая задача</h3>
+              <textarea id="prompt" rows="5" placeholder="Напиши, что сделать или поправить"></textarea>
+              <div style="height:10px"></div>
+              <button id="runBtn">Запустить run</button>
+            </div>
+            <div class="panel">
+              <h3>Управление</h3>
+              <div class="row">
+                <button class="success" id="approveBtn">Утвердить последний preview</button>
+                <button class="secondary" id="rollbackBtn">Rollback production</button>
+              </div>
+              <div class="muted" style="margin-top:10px;" id="links"></div><div class="muted" style="margin-top:10px;"><a href="/ops/diagnostics" target="_blank">Diagnostics</a> · <a href="/ops/audit-logs" target="_blank">Audit logs</a> · <a href="/ops/backups" target="_blank">Backups</a></div>
+            </div>
+          </div>
+          <div class="cols" style="margin-top:16px;">
+            <div class="panel">
+              <h3>Run-ы</h3>
+              <div class="list" id="runList"></div>
+            </div>
+            <div class="panel">
+              <h3>События</h3>
+              <div class="events" id="eventList"></div>
+            </div>
+          </div>
+          <div class="cols" style="margin-top:16px;">
+            <div class="panel">
+              <h3>Assets</h3>
+              <div class="list" id="assetList"></div>
+            </div>
+            <div class="panel">
+              <h3>Сообщения</h3>
+              <div class="list" id="messageList"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const API = location.origin;
+    let token = localStorage.getItem('sf_admin_token') || '';
+    let currentProject = null;
+    let currentRuns = [];
+
+    function headers(extra = {}) {
+      return {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...extra,
+      };
+    }
+
+    async function request(path, options = {}) {
+      const res = await fetch(API + path, { ...options, headers: headers(options.headers || {}) });
+      if (!res.ok) throw new Error(await res.text() || 'Request failed');
+      return res.json();
+    }
+
+    function setAuthState(me) {
+      document.getElementById('authView').style.display = me ? 'none' : 'block';
+      document.getElementById('meView').style.display = me ? 'block' : 'none';
+      if (me) {
+        document.getElementById('meName').textContent = me.username || 'user';
+        document.getElementById('apiStatus').textContent = 'API connected';
+      }
+    }
+
+    async function login() {
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value;
+      const data = await request('/auth/login', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ username, password }) });
+      token = data.access_token;
+      localStorage.setItem('sf_admin_token', token);
+      setAuthState({ username: data.username });
+      await loadProjects();
+    }
+
+    async function checkMe() {
+      if (!token) return setAuthState(null);
+      try {
+        const me = await request('/auth/me');
+        setAuthState(me);
+        await loadProjects();
+      } catch {
+        token = '';
+        localStorage.removeItem('sf_admin_token');
+        setAuthState(null);
+      }
+    }
+
+    function renderProjects(projects) {
+      const root = document.getElementById('projectList');
+      root.innerHTML = '';
+      projects.forEach((project) => {
+        const div = document.createElement('div');
+        div.className = 'item' + (currentProject && currentProject.id === project.id ? ' active' : '');
+        div.innerHTML = `<strong>${project.title}</strong><div class="muted">${project.primary_domain || '—'}</div><div class="muted">Preview: ${project.preview_domain || '—'}</div>`;
+        div.onclick = () => selectProject(project.id);
+        root.appendChild(div);
+      });
+    }
+
+    async function loadProjects() {
+      const projects = await request('/projects');
+      renderProjects(projects);
+      if (!currentProject && projects.length) await selectProject(projects[0].id);
+    }
+
+    function renderList(id, items, renderFn) {
+      const root = document.getElementById(id);
+      root.innerHTML = '';
+      if (!items.length) {
+        root.innerHTML = '<div class="muted">Пока пусто</div>';
+        return;
+      }
+      items.forEach((item) => {
+        const div = document.createElement('div');
+        div.className = 'item';
+        div.innerHTML = renderFn(item);
+        root.appendChild(div);
+      });
+    }
+
+    async function selectProject(id) {
+      const overview = await request(`/projects/${id}/overview`);
+      const messages = await request(`/projects/${id}/messages`);
+      const runs = await request(`/projects/${id}/runs`);
+      const assets = await request(`/projects/${id}/assets`);
+      currentProject = overview.project;
+      currentRuns = runs;
+      document.getElementById('emptyState').style.display = 'none';
+      document.getElementById('projectView').style.display = 'block';
+      document.getElementById('projectTitle').textContent = currentProject.title;
+      document.getElementById('projectBadges').innerHTML = `
+        <span class="badge">${currentProject.primary_domain || '—'}</span>
+        <span class="badge">${currentProject.preview_domain || '—'}</span>
+        <span class="badge">${overview.latest_run ? overview.latest_run.status : 'нет run-ов'}</span>
+      `;
+      document.getElementById('links').innerHTML = [currentProject.current_preview_url ? `<a href="${currentProject.current_preview_url}" target="_blank">Preview</a>` : '', currentProject.current_production_url ? `<a href="${currentProject.current_production_url}" target="_blank">Production</a>` : ''].filter(Boolean).join(' · ');
+      renderList('runList', runs, (run) => `<strong>#${run.id} — ${run.status}</strong><div class="muted">${run.prompt || '—'}</div><div class="muted">${run.result_summary || ''}</div>`);
+      renderList('assetList', assets, (asset) => `<strong>#${asset.id} — ${asset.type}</strong><div class="muted">${asset.slot_name || 'slot: не задан'}</div><div class="muted">${asset.description || asset.transcript_text || asset.original_filename || ''}</div>`);
+      renderList('messageList', messages, (message) => `<strong>${message.role} · ${message.channel}</strong><div>${message.text || '—'}</div>`);
+      const latestRun = overview.latest_run;
+      const events = latestRun ? await request(`/runs/${latestRun.id}/events`) : [];
+      renderList('eventList', events.slice().reverse(), (event) => `<strong>${event.status} · ${event.event_type}</strong><div>${event.message || '—'}</div>`);
+      loadProjects();
+    }
+
+    async function createRun() {
+      if (!currentProject) return;
+      const prompt = document.getElementById('prompt').value.trim();
+      if (!prompt) return;
+      await request(`/projects/${currentProject.id}/runs/edit`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ prompt, channel:'web-admin', type:'edit', provider: currentProject.provider_default }) });
+      document.getElementById('prompt').value = '';
+      await selectProject(currentProject.id);
+    }
+
+    async function approveLatest() {
+      const pending = currentRuns.find((run) => run.status === 'READY_FOR_APPROVAL');
+      if (!pending) return alert('Нет preview, ожидающего approval');
+      await request(`/runs/${pending.id}/approve`, { method:'POST' });
+      await selectProject(currentProject.id);
+    }
+
+    async function rollbackProject() {
+      if (!currentProject) return;
+      await request(`/projects/${currentProject.id}/rollback`, { method:'POST' });
+      await selectProject(currentProject.id);
+    }
+
+    document.getElementById('loginBtn').onclick = () => login().catch((e) => alert(e.message));
+    document.getElementById('logoutBtn').onclick = async () => {
+      try { await request('/auth/logout', { method:'POST' }); } catch {}
+      token = '';
+      localStorage.removeItem('sf_admin_token');
+      currentProject = null;
+      setAuthState(null);
+    };
+    document.getElementById('runBtn').onclick = () => createRun().catch((e) => alert(e.message));
+    document.getElementById('approveBtn').onclick = () => approveLatest().catch((e) => alert(e.message));
+    document.getElementById('rollbackBtn').onclick = () => rollbackProject().catch((e) => alert(e.message));
+    checkMe();
+    setInterval(() => { if (currentProject && token) selectProject(currentProject.id).catch(() => {}); }, 6000);
+  </script>
+</body>
+</html>

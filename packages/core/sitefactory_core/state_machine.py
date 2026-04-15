@@ -1,0 +1,27 @@
+ALLOWED_TRANSITIONS = {
+    'RECEIVED': {'WRITING_SPEC', 'FAILED_NEEDS_OPERATOR'},
+    'WRITING_SPEC': {'WRITING_PLAN', 'FAILED_NEEDS_OPERATOR'},
+    'WRITING_PLAN': {'IMPLEMENTING', 'FAILED_NEEDS_OPERATOR'},
+    'IMPLEMENTING': {'BUILDING', 'FAILED_NEEDS_OPERATOR'},
+    'BUILDING': {'TESTING', 'AUTO_FIXING', 'FAILED_NEEDS_OPERATOR'},
+    'TESTING': {'PREVIEW_DEPLOYING', 'AUTO_FIXING', 'FAILED_NEEDS_OPERATOR'},
+    'AUTO_FIXING': {'RECEIVED', 'FAILED_NEEDS_OPERATOR'},
+    'PREVIEW_DEPLOYING': {'READY_FOR_APPROVAL', 'PRODUCTION_DEPLOYING', 'FAILED_NEEDS_OPERATOR'},
+    'READY_FOR_APPROVAL': {'PRODUCTION_DEPLOYING', 'ROLLED_BACK', 'FAILED_NEEDS_OPERATOR'},
+    'PRODUCTION_DEPLOYING': {'DONE', 'FAILED_NEEDS_OPERATOR', 'ROLLED_BACK'},
+    'DONE': {'RECEIVED', 'ROLLED_BACK'},
+    'FAILED_NEEDS_OPERATOR': {'RECEIVED', 'ROLLED_BACK'},
+    'ROLLED_BACK': {'RECEIVED'},
+}
+
+
+class InvalidTransitionError(ValueError):
+    pass
+
+
+def validate_transition(current: str, target: str) -> None:
+    if current == target:
+        return
+    allowed = ALLOWED_TRANSITIONS.get(current, set())
+    if target not in allowed:
+        raise InvalidTransitionError(f'illegal transition: {current} -> {target}')
